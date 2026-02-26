@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tomcat-jobs-setenv
+  namespace: tomcat-jobs
+data:
+  setenv.sh: |
+    #!/bin/sh
+
+    export CATALINA_OPTS="$CATALINA_OPTS -Xms2g"
+    export CATALINA_OPTS="$CATALINA_OPTS -Xmx8g"
+    export CATALINA_OPTS="$CATALINA_OPTS -XX:MaxPermSize=1024m"
+    export CATALINA_OPTS="$CATALINA_OPTS -Xss512k"
+    export CATALINA_OPTS="$CATALINA_OPTS -XX:+UseParallelGC"
+    export CATALINA_OPTS="$CATALINA_OPTS -XX:MaxGCPauseMillis=1500"
+    export CATALINA_OPTS="$CATALINA_OPTS -XX:GCTimeRatio=9"
+    export CATALINA_OPTS="$CATALINA_OPTS -server"
+    export CATALINA_OPTS="$CATALINA_OPTS -XX:+DisableExplicitGC"
+    export CATALINA_PID="$CATALINA_HOME/conf/catalina.pid"
+
+    if [ -r "$CATALINA_BASE/bin/appenv.sh" ]; then
+      . "$CATALINA_BASE/bin/appenv.sh"
+    fi
+
+    echo "Using CATALINA_OPTS:"
+    for arg in $CATALINA_OPTS
+    do
+        echo ">> " $arg
+    done
+    echo ""
+
+    export JAVA_OPTS="$JAVA_OPTS \
+     -server \
+     -Dspring.profiles.active=apijob \
+     -Dcloudfuze.rest.context.url=http://cftest1apis.cloudfuze.com/services/v1 \
+     -Dcloudfuze.verify.context.url=http://cftest1apis.cloudfuze.com/services/v1 \
+     -Dcloudfuze.web.context.email.url=http://cftest1apis.cloudfuze.com/services/v1 \
+     -DThreadName=$CATALINA_BASE \
+     -DMONGOHQ_HOST=127.0.0.1 \
+     -Dlogfile.name=cftest1apis-apijob.log \
+     -Djava.util.logging3.config.file=/data/cftest1/cftest1_apijob/conf/logging.properties \
+     -Dlog4j.configuration=log4j.xml \
+     -DMONGOHQ_PORT=18004 \
+     -DMONGOHQ_DB=cloudfuze \
+     -DMONGOHQ_USER_NAME=cfdb \
+     -DMONGOHQ_PASSWORD=password \
+     -Dmongo.username= \
+     -Dmongo.password= \
+     -Dcloudfuze.tomcatName= \
+     -Dcom.cloudfuze.cloud.key.env=enterprise1 \
+     -Dmail.autoupload.host=mail.cloudexeed.com \
+     -Dmail.autoupload.useremail=sl.autoupload@cloudfuze.com \
+     -Dmail.autoupload.password=cf@2013 \
+     -Dmail.autoupload.port=587 \
+     -Dmail.autoupload.ssl=true \
+     -DDEFAULT_HOST=cftest1apis.cloudfuze.com \
+     -Dsendgrid.username=CloudFuzeSAAS \
+     -Dsendgrid.password=UrQ3waUbVx6eyZ8N \
+     -Dpaypal.user=payments_api1.cloudfuze.com \
+     -Dpaypal.password=Q2W7TNW2HNM37S8C \
+     -Dpaypal.signature=AyC9Xpk3-XkLtPAIs-lb-8Ht9jtUAbpD8PGwRKLDRkvxG9yH7sRnfPcD \
+     -Dpaypal.uri=https://api-3t.paypal.com/nvp \
+     -Dmail.autoupload.debug=false \
+     -DIP=65.151.160.70 \
+     -Dmove.corePoolSize=50 \
+     -Dmove.maxPoolSize=500 \
+     -Dmove.queueCapacity=60 \
+     -Dmove.innerThreadCount=80 \
+     -Dhttps.protocols=TLSv1.1,TLSv1.2 \
+     -Dmove.enableRateLimiter=false \
+     -Dlicense.server.url=https://cftest1apis.cloudfuze.com/services/v1/"
+
+    echo "Using JAVA_OPTS:"
+    for arg in $JAVA_OPTS
+    do
+        echo ">> " $arg
+    done
+    echo "_______________________________________________"
+    echo ""
