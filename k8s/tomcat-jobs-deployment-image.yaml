@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tomcat-jobs
+  namespace: tomcat-jobs
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tomcat-jobs
+  template:
+    metadata:
+      labels:
+        app: tomcat-jobs
+    spec:
+      imagePullSecrets:
+        - name: nexus-regcred
+      containers:
+        - name: tomcat
+          # Set your pushed Nexus image using kubectl set image command.
+          image: cfnexus.cloudfuze.com:8083/docker-hosted/cloudfuze-tomcat-jobs:latest
+          imagePullPolicy: Always
+          env:
+            - name: CATALINA_HOME
+              value: /usr/local/tomcat
+            - name: CATALINA_BASE
+              value: /usr/local/tomcat
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          volumeMounts:
+            - name: setenv
+              mountPath: /usr/local/tomcat/bin/setenv.sh
+              subPath: setenv.sh
+      volumes:
+        - name: setenv
+          configMap:
+            name: tomcat-jobs-setenv
+            defaultMode: 0644
