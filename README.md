@@ -1,41 +1,64 @@
-# Tomcat Jobs on Kubernetes (Java 8 + host WAR + setenv.sh)
+# Tomcat Jobs on Kubernetes (Tomcat 9.0.112 + Java 8 + custom setenv.sh)
 
 This repository contains a ready-to-run Kubernetes setup for launching Tomcat jobs with:
 
-- Java 8 (`tomcat:8.5-jdk8-temurin`)
-- your provided `setenv.sh` loaded into `CATALINA_BASE/bin/setenv.sh`
-- WAR file mounted from host node storage
+- Tomcat image: `tomcat:9.0.112-jdk8-temurin`
+- Java 8 runtime
+- custom `setenv.sh` mounted at the same path used by Tomcat startup:
+  - `/usr/local/tomcat/bin/setenv.sh`
+- WAR copied from host path on the control-plane node:
+  - `/home/pavan/automation/k8s/tomcat1/cloudfuze.war`
 
 ## Files
 
 - `k8s/namespace.yaml`
-- `k8s/tomcat-jobs-configmap.yaml` (contains `setenv.sh`)
-- `k8s/tomcat-jobs-deployment.yaml` (mounts host WAR + starts Tomcat)
+- `k8s/tomcat-jobs-configmap.yaml` (contains your custom `setenv.sh`)
+- `k8s/tomcat-jobs-deployment.yaml`
 - `k8s/tomcat-jobs-service.yaml`
 
-## 1) Put WAR on Kubernetes node host
+## Do you need to build a custom Tomcat image?
 
-The deployment expects:
+Short answer:
 
-- host directory: `/data/tomcat-jobs`
-- WAR file name: `apijob.war`
+- **No** for quick setup in your current environment (hostPath WAR + ConfigMap `setenv.sh`) - this repo is already configured for that.
+- **Yes (recommended)** for production or multi-node clusters, because hostPath ties deployment to a specific node.
 
-Run on the Kubernetes node where the pod will run:
+## Step-by-step deployment (current hostPath approach)
+
+### 1) Verify WAR exists on control-plane node
+
+Run on control-plane server:
 
 ```bash
-sudo mkdir -p /data/tomcat-jobs
-sudo cp /path/on/host/your-file.war /data/tomcat-jobs/apijob.war
-sudo chmod 644 /data/tomcat-jobs/apijob.war
+ls -l /home/pavan/automation/k8s/tomcat1/cloudfuze.war
 ```
 
-If your path or file name is different, update `k8s/tomcat-jobs-deployment.yaml`:
+If needed:
 
-- `/data/tomcat-jobs` (hostPath)
-- `/host-war/apijob.war` (init container copy source)
+```bash
+mkdir -p /home/pavan/automation/k8s/tomcat1
+cp /path/to/cloudfuze.war /home/pavan/automation/k8s/tomcat1/cloudfuze.war
+chmod 644 /home/pavan/automation/k8s/tomcat1/cloudfuze.war
+```
 
-## 2) Deploy to Kubernetes
+### 2) (Recommended) Verify control-plane node label
 
-From this repo root:
+The deployment is pinned to control-plane using:
+
+- `nodeSelector: node-role.kubernetes.io/control-plane: ""`
+- tolerations for control-plane/master taints
+
+Check labels:
+
+```bash
+kubectl get nodes --show-labels
+```
+
+If your cluster uses `master` label instead of `control-plane`, update `k8s/tomcat-jobs-deployment.yaml` node selector accordingly.
+
+### 3) Apply Kubernetes manifests
+
+From repo root:
 
 ```bash
 kubectl apply -f k8s/namespace.yaml
@@ -44,48 +67,49 @@ kubectl apply -f k8s/tomcat-jobs-deployment.yaml
 kubectl apply -f k8s/tomcat-jobs-service.yaml
 ```
 
-## 3) Verify pod startup
+### 4) Check rollout status
 
 ```bash
 kubectl -n tomcat-jobs rollout status deployment/tomcat-jobs
 kubectl -n tomcat-jobs get pods -o wide
 ```
 
-Check Tomcat logs (`setenv.sh` prints CATALINA_OPTS and JAVA_OPTS):
+### 5) Verify custom `setenv.sh` is loaded
 
 ```bash
 POD="$(kubectl -n tomcat-jobs get pods -l app=tomcat-jobs -o jsonpath='{.items[0].metadata.name}')"
-kubectl -n tomcat-jobs logs -f "$POD"
+kubectl -n tomcat-jobs logs "$POD" | rg "Using CATALINA_OPTS|Using JAVA_OPTS"
 ```
 
-Confirm Java version inside container:
+### 6) Verify Java and Tomcat versions
 
 ```bash
 kubectl -n tomcat-jobs exec "$POD" -- java -version
+kubectl -n tomcat-jobs exec "$POD" -- /usr/local/tomcat/bin/version.sh
 ```
 
-Expected output should include Java 8 (`1.8.x`).
+Expected:
 
-## 4) Access the application
+- Java 8 (`1.8.x`)
+- Tomcat `9.0.112`
 
-Port-forward service to your local machine:
+### 7) Access deployed WAR
+
+WAR is copied as `cloudfuze.war`, so app context is `/cloudfuze`:
 
 ```bash
 kubectl -n tomcat-jobs port-forward svc/tomcat-jobs 8080:8080
 ```
 
-Then open:
+Open:
 
 ```text
-http://127.0.0.1:8080/
+http://127.0.0.1:8080/cloudfuze
 ```
 
-## 5) Update flow
+## Update flow
 
 ### Update `setenv.sh`
-
-1. Edit `k8s/tomcat-jobs-configmap.yaml`
-2. Apply and restart:
 
 ```bash
 kubectl apply -f k8s/tomcat-jobs-configmap.yaml
@@ -95,20 +119,24 @@ kubectl -n tomcat-jobs rollout status deployment/tomcat-jobs
 
 ### Update WAR
 
-1. Replace host WAR file:
-
 ```bash
-sudo cp /path/on/host/new-file.war /data/tomcat-jobs/apijob.war
-```
-
-2. Restart deployment:
-
-```bash
+cp /path/to/new-cloudfuze.war /home/pavan/automation/k8s/tomcat1/cloudfuze.war
+chmod 644 /home/pavan/automation/k8s/tomcat1/cloudfuze.war
 kubectl -n tomcat-jobs rollout restart deployment/tomcat-jobs
 kubectl -n tomcat-jobs rollout status deployment/tomcat-jobs
 ```
 
-## 6) Cleanup
+## Production recommendation (custom image approach)
+
+For stable production deployments, build an image that already contains:
+
+- Tomcat 9.0.112 + Java 8
+- `cloudfuze.war`
+- `setenv.sh`
+
+Then deploy with standard `Deployment` (no `hostPath`, no control-plane pinning). This is more portable, supports scaling, and avoids node-specific failures.
+
+## Cleanup
 
 ```bash
 kubectl delete -f k8s/tomcat-jobs-service.yaml
@@ -117,6 +145,6 @@ kubectl delete -f k8s/tomcat-jobs-configmap.yaml
 kubectl delete -f k8s/namespace.yaml
 ```
 
-## Important note
+## Security note
 
-Your provided `setenv.sh` includes credentials in plain text. For production, move secrets to Kubernetes `Secret` objects and reference them via environment variables.
+`setenv.sh` currently contains credentials in plain text. Move sensitive values to Kubernetes `Secret` objects for production use.
